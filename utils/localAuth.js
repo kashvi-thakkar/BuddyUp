@@ -34,6 +34,9 @@ export const getCurrentUser = async () => {
 export const logoutUser = async () => {
   try {
     await AsyncStorage.removeItem('user');
+    await AsyncStorage.removeItem('likedPosts');
+    await AsyncStorage.removeItem('comments');
+    await AsyncStorage.removeItem('messages');
   } catch (error) {
     console.error('Error logging out:', error);
   }

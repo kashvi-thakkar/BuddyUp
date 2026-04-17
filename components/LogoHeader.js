@@ -1,38 +1,37 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Image, Alert, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { logoutUser } from '../utils/localAuth';
 
-const LogoHeader = ({ screenName, onLogout, navigation }) => {
+const LogoHeader = ({ screenName, onLogout, navigation, setIsLoggedIn }) => {
+  const runLogout = async () => {
+    try {
+      await logoutUser();
+      if (onLogout) {
+        await onLogout();
+      }
+      if (setIsLoggedIn) {
+        setIsLoggedIn(false);
+      }
+    } catch (error) {
+      console.error('Logout error:', error);
+      Alert.alert('Error', 'Failed to logout. Please try again.');
+    }
+  };
+
   const handleLogout = () => {
-    Alert.alert(
-      'Logout',
-      'Are you sure you want to logout?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Logout',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              // Clear user data from storage
-              await AsyncStorage.removeItem('user');
-              await AsyncStorage.removeItem('likedPosts');
-              await AsyncStorage.removeItem('comments');
-              await AsyncStorage.removeItem('messages');
-              
-              // Call the onLogout function passed from screen
-              if (onLogout) {
-                onLogout();
-              }
-            } catch (error) {
-              console.error('Logout error:', error);
-              Alert.alert('Error', 'Failed to logout. Please try again.');
-            }
-          }
-        }
-      ]
-    );
+    if (Platform.OS === 'web') {
+      const confirmed = typeof window !== 'undefined' ? window.confirm('Are you sure you want to logout?') : true;
+      if (confirmed) {
+        runLogout();
+      }
+      return;
+    }
+
+    Alert.alert('Logout', 'Are you sure you want to logout?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Logout', style: 'destructive', onPress: runLogout },
+    ]);
   };
 
   return (

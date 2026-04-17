@@ -1,28 +1,61 @@
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, Image, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
-import { loginUser } from '../utils/localAuth';
+import React, { useContext, useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, Image, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userServices } from '../utils/api';
+import { UserContext } from '../context/UserContext';
 
 const LoginScreen = ({ navigation, setIsLoggedIn }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const { setUser } = useContext(UserContext);
 
   const handleLogin = async () => {
     if (!email || !password) {
-      alert('Please fill in all fields');
+      Alert.alert('Error', 'Please fill in all fields');
       return;
     }
 
     setLoading(true);
-    const success = await loginUser(email, password);
-    setLoading(false);
+    try {
+      // Fetch all users from database
+      const users = await userServices.getAllUsers();
+      
+      // Find user with matching email
+      const user = users.find(u => u.email === email);
+      
+      if (!user) {
+        Alert.alert('Error', 'User not found');
+        setLoading(false);
+        return;
+      }
 
-    if (!success) {
-      alert('Invalid credentials');
-      return;
+      // Check password (in production, use bcrypt for comparison)
+      if (user.password !== password) {
+        Alert.alert('Error', 'Invalid password');
+        setLoading(false);
+        return;
+      }
+
+      // Store user data
+      await AsyncStorage.setItem('user', JSON.stringify(user));
+      setUser({
+        email: user.email,
+        id: user.id,
+        username: user.username,
+        skills: user.skills || [],
+        interests: user.interests || [],
+        connections: user.connections || [],
+      });
+      
+      Alert.alert('Success', `Welcome ${user.username}!`);
+      setIsLoggedIn(true);
+    } catch (error) {
+      console.error('Login error:', error);
+      Alert.alert('Error', 'Unable to connect to server. Make sure backend is running on http://localhost:3000');
+    } finally {
+      setLoading(false);
     }
-
-    setIsLoggedIn(true);
   };
 
   return (

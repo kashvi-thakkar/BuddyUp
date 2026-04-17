@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, Image, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
-import { signupUser } from '../utils/localAuth';
+import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView, Image, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { userServices } from '../utils/api';
 
 const SignupScreen = ({ navigation }) => {
   const [email, setEmail] = useState('');
@@ -10,32 +11,49 @@ const SignupScreen = ({ navigation }) => {
 
   const handleSignup = async () => {
     if (!email || !password || !confirm) {
-      alert('Please fill in all fields');
-      return;
-    }
-
-    if (!email.includes('.edu')) {
-      alert('Please use your college email address (.edu)');
+      Alert.alert('Error', 'Please fill in all fields');
       return;
     }
 
     if (password !== confirm) {
-      alert('Passwords do not match');
+      Alert.alert('Error', 'Passwords do not match');
       return;
     }
 
     if (password.length < 6) {
-      alert('Password must be at least 6 characters');
+      Alert.alert('Error', 'Password must be at least 6 characters');
       return;
     }
 
     setLoading(true);
-    const user = { email, password, skills: [], interests: [], connections: [] };
-    await signupUser(user);
-    setLoading(false);
-
-    alert('Account created successfully! Please login.');
-    navigation.navigate('Login');
+    try {
+      // Create user in database
+      const username = email.split('@')[0]; // Extract username from email
+      const response = await userServices.registerUser(username, email, password);
+      
+      // Store user data locally
+      const userData = {
+        id: response.id,
+        username: response.username,
+        email: response.email,
+        skills: [],
+        interests: [],
+        connections: []
+      };
+      await AsyncStorage.setItem('user', JSON.stringify(userData));
+      
+      Alert.alert('Success', 'Account created! Please login.');
+      navigation.navigate('Login');
+    } catch (error) {
+      console.error('Signup error:', error);
+      if (error.response?.data?.error) {
+        Alert.alert('Error', error.response.data.error);
+      } else {
+        Alert.alert('Error', 'Unable to connect to server. Make sure backend is running.');
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

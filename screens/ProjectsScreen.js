@@ -1,13 +1,14 @@
-import React, { useState, useContext } from 'react';
-import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Modal, Alert } from 'react-native';
-import { projects } from '../data/projects';
+import React, { useState, useContext, useEffect } from 'react';
+import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Modal, Alert, ActivityIndicator } from 'react-native';
+import { projectServices } from '../utils/api';
 import { Ionicons } from '@expo/vector-icons';
 import LogoHeader from '../components/LogoHeader';
 import { UserContext } from '../context/UserContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export default function ProjectsScreen({ navigation }) {
-  const [projectList, setProjectList] = useState(projects);
+export default function ProjectsScreen({ navigation, setIsLoggedIn }) {
+  const [projectList, setProjectList] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -16,28 +17,86 @@ export default function ProjectsScreen({ navigation }) {
   const [selectedProject, setSelectedProject] = useState(null);
   const { user, setUser } = useContext(UserContext);
 
-  const createProject = () => {
+  const parseSkills = (value) =>
+    (value || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+  const normalizeProject = (p) => {
+    const statusRaw = (p?.status || '').toLowerCase();
+    const status =
+      statusRaw === 'open' || statusRaw === 'active' ? 'open' : statusRaw === 'closed' ? 'closed' : 'open';
+
+    return {
+      id: String(p?.id ?? ''),
+      title: p?.title ?? '',
+      description: p?.description ?? '',
+      status,
+      userId: p?.userId,
+      requiredSkills: Array.isArray(p?.requiredSkills) ? p.requiredSkills : [],
+      members: Array.isArray(p?.members) ? p.members : [],
+    };
+  };
+
+  useEffect(() => {
+    loadProjects();
+  }, []);
+
+  const loadProjects = async () => {
+    setLoading(true);
+    try {
+      // Fetch projects from API
+      const allProjects = await projectServices.getAllProjects();
+      const normalized = (allProjects || []).map(normalizeProject);
+      setProjectList(normalized);
+    } catch (error) {
+      console.error('Error loading projects:', error);
+      Alert.alert('Error', 'Failed to load projects');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const createProject = async () => {
     if (!title.trim()) {
       Alert.alert('Error', 'Please enter a project title');
       return;
     }
 
-    const newProject = {
-      id: Date.now().toString(),
-      title,
-      description,
-      requiredSkills: skills.split(',').map(s => s.trim()),
-      members: [user.email?.split('@')[0] || 'You'],
-      createdAt: new Date().toISOString(),
-      status: 'open',
-    };
+    try {
+      if (!user?.id) {
+        Alert.alert('Error', 'Your session is missing a user id. Please logout and login again.');
+        return;
+      }
 
-    setProjectList([newProject, ...projectList]);
-    setTitle('');
-    setDescription('');
-    setSkills('');
-    setModalVisible(false);
-    Alert.alert('Success', 'Project created successfully!');
+      const requiredSkills = parseSkills(skills);
+      const myDisplayName = user?.username || user?.name || user?.email?.split('@')?.[0] || 'You';
+
+      // Create project via API
+      const newProject = await projectServices.createProject(
+        title,
+        description,
+        user.id
+      );
+
+      const normalized = normalizeProject({
+        ...newProject,
+        status: 'open',
+        requiredSkills,
+        members: [myDisplayName],
+      });
+
+      setProjectList([normalized, ...projectList]);
+      setTitle('');
+      setDescription('');
+      setSkills('');
+      setModalVisible(false);
+      Alert.alert('Success', 'Project created successfully!');
+    } catch (error) {
+      console.error('Error creating project:', error);
+      Alert.alert('Error', 'Failed to create project');
+    }
   };
 
   const handleInvite = (project) => {
@@ -55,26 +114,29 @@ export default function ProjectsScreen({ navigation }) {
   };
 
   const handleJoinProject = (project) => {
-    if (project.members.includes(user.email?.split('@')[0] || 'You')) {
+    const safeProject = normalizeProject(project);
+    const me = user.email?.split('@')[0] || 'You';
+
+    if (safeProject.members.includes(me)) {
       Alert.alert('Already Joined', 'You are already a member of this project');
       return;
     }
     
     Alert.alert(
       'Join Project',
-      `Do you want to join "${project.title}"?`,
+      `Do you want to join "${safeProject.title}"?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Join',
           onPress: () => {
             const updatedProjects = projectList.map(p =>
-              p.id === project.id
-                ? { ...p, members: [...p.members, user.email?.split('@')[0] || 'You'] }
+              p.id === safeProject.id
+                ? { ...normalizeProject(p), members: [...normalizeProject(p).members, me] }
                 : p
             );
             setProjectList(updatedProjects);
-            Alert.alert('Success', `You joined ${project.title}!`);
+            Alert.alert('Success', `You joined ${safeProject.title}!`);
           }
         }
       ]
@@ -82,36 +144,38 @@ export default function ProjectsScreen({ navigation }) {
   };
 
   const handleLogout = async () => {
-  try {
-    await AsyncStorage.removeItem('user');
-    await AsyncStorage.removeItem('likedPosts');
-    await AsyncStorage.removeItem('comments');
-    await AsyncStorage.removeItem('messages');
-    setUser({ email: '', skills: [], interests: [], connections: [] });
-    navigation.replace('Login');
-  } catch (error) {
-    Alert.alert('Error', 'Failed to logout. Please try again.');
-  }
-};
+    try {
+      await AsyncStorage.removeItem('user');
+      await AsyncStorage.removeItem('likedPosts');
+      await AsyncStorage.removeItem('comments');
+      await AsyncStorage.removeItem('messages');
+      setUser({ email: '', skills: [], interests: [], connections: [] });
+      setIsLoggedIn(false);
+    } catch (error) {
+      Alert.alert('Error', 'Failed to logout. Please try again.');
+    }
+  };
 
   const renderProject = ({ item }) => {
-    const isMember = item.members.includes(user.email?.split('@')[0] || 'You');
+    const project = normalizeProject(item);
+    const me = user.email?.split('@')[0] || 'You';
+    const isMember = project.members.includes(me);
     
     return (
       <View style={styles.projectCard}>
         <View style={styles.projectHeader}>
-          <Text style={styles.projectTitle}>{item.title}</Text>
-          <View style={[styles.statusBadge, item.status === 'open' ? styles.statusOpen : styles.statusClosed]}>
-            <Text style={styles.statusText}>{item.status === 'open' ? 'Open' : 'Closed'}</Text>
+          <Text style={styles.projectTitle}>{project.title}</Text>
+          <View style={[styles.statusBadge, project.status === 'open' ? styles.statusOpen : styles.statusClosed]}>
+            <Text style={styles.statusText}>{project.status === 'open' ? 'Open' : 'Closed'}</Text>
           </View>
         </View>
 
-        {item.description && (
-          <Text style={styles.projectDescription}>{item.description}</Text>
+        {project.description && (
+          <Text style={styles.projectDescription}>{project.description}</Text>
         )}
 
         <View style={styles.skillsContainer}>
-          {item.requiredSkills?.map((skill) => (
+          {project.requiredSkills?.map((skill) => (
             <View key={skill} style={styles.skillBadge}>
               <Text style={styles.skillText}>{skill}</Text>
             </View>
@@ -121,7 +185,7 @@ export default function ProjectsScreen({ navigation }) {
         <View style={styles.projectFooter}>
           <View style={styles.membersContainer}>
             <Ionicons name="people" size={14} color="#6B7280" />
-            <Text style={styles.membersText}>{item.members?.length || 0} members</Text>
+            <Text style={styles.membersText}>{project.members?.length || 0} members</Text>
           </View>
           
           {isMember ? (
@@ -130,13 +194,13 @@ export default function ProjectsScreen({ navigation }) {
               <Text style={styles.memberBadgeText}>Member</Text>
             </View>
           ) : (
-            <TouchableOpacity style={styles.joinButton} onPress={() => handleJoinProject(item)}>
+            <TouchableOpacity style={styles.joinButton} onPress={() => handleJoinProject(project)}>
               <Text style={styles.joinButtonText}>Join Project</Text>
             </TouchableOpacity>
           )}
         </View>
         
-        <TouchableOpacity style={styles.inviteButton} onPress={() => handleInvite(item)}>
+        <TouchableOpacity style={styles.inviteButton} onPress={() => handleInvite(project)}>
           <Ionicons name="mail-outline" size={16} color="#A30000" />
           <Text style={styles.inviteButtonText}>Invite Connections</Text>
         </TouchableOpacity>
@@ -146,7 +210,7 @@ export default function ProjectsScreen({ navigation }) {
 
   return (
     <View style={styles.container}>
-      <LogoHeader screenName="ProjectsScreen" onLogout={handleLogout} navigation={navigation} />
+      <LogoHeader screenName="ProjectsScreen" onLogout={handleLogout} navigation={navigation} setIsLoggedIn={setIsLoggedIn} />
       
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Projects</Text>

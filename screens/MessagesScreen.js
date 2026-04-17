@@ -5,7 +5,7 @@ import LogoHeader from '../components/LogoHeader';
 import { UserContext } from '../context/UserContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export default function MessagesScreen({ navigation }) {
+export default function MessagesScreen({ navigation, setIsLoggedIn }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
@@ -94,17 +94,17 @@ export default function MessagesScreen({ navigation }) {
   };
 
   const handleLogout = async () => {
-  try {
-    await AsyncStorage.removeItem('user');
-    await AsyncStorage.removeItem('likedPosts');
-    await AsyncStorage.removeItem('comments');
-    await AsyncStorage.removeItem('messages');
-    setUser({ email: '', skills: [], interests: [], connections: [] });
-    navigation.replace('Login');
-  } catch (error) {
-    Alert.alert('Error', 'Failed to logout. Please try again.');
-  }
-};
+    try {
+      await AsyncStorage.removeItem('user');
+      await AsyncStorage.removeItem('likedPosts');
+      await AsyncStorage.removeItem('comments');
+      await AsyncStorage.removeItem('messages');
+      setUser({ email: '', skills: [], interests: [], connections: [] });
+      setIsLoggedIn(false);
+    } catch (error) {
+      Alert.alert('Error', 'Failed to logout. Please try again.');
+    }
+  };
 
   const renderMessage = ({ item }) => (
     <View style={[
@@ -128,7 +128,7 @@ export default function MessagesScreen({ navigation }) {
 
   return (
     <View style={styles.container}>
-      <LogoHeader screenName="MessagesScreen" onLogout={handleLogout} navigation={navigation} />
+      <LogoHeader screenName="MessagesScreen" onLogout={handleLogout} navigation={navigation} setIsLoggedIn={setIsLoggedIn} />
       
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Messages</Text>

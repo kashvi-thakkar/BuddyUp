@@ -1,19 +1,21 @@
 import React, { useEffect, useState, useContext } from 'react';
-import { View, Text, FlatList, StyleSheet, TouchableOpacity, TextInput, Modal, Alert, Image } from 'react-native';
-import { posts } from '../data/posts';
+import { View, Text, FlatList, StyleSheet, TouchableOpacity, TextInput, Modal, Alert, Image, ActivityIndicator } from 'react-native';
+import { postServices } from '../utils/api';
 import { rankPosts } from '../utils/feedRanking';
 import { UserContext } from '../context/UserContext';
 import { Ionicons } from '@expo/vector-icons';
 import LogoHeader from '../components/LogoHeader';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { posts as samplePosts } from '../data/posts';
 
-const FeedScreen = ({ navigation }) => {
+const FeedScreen = ({ navigation, setIsLoggedIn }) => {
   const [rankedPosts, setRankedPosts] = useState([]);
   const [selectedPost, setSelectedPost] = useState(null);
   const [replyText, setReplyText] = useState('');
   const [modalVisible, setModalVisible] = useState(false);
   const [likedPosts, setLikedPosts] = useState([]);
   const [comments, setComments] = useState({});
+  const [loading, setLoading] = useState(true);
   const { user, setUser } = useContext(UserContext);
 
   const currentUser = {
@@ -25,9 +27,39 @@ const FeedScreen = ({ navigation }) => {
     loadUserInteractions();
   }, []);
 
-  const loadFeed = () => {
-    const sorted = rankPosts(posts, currentUser);
-    setRankedPosts(sorted);
+  const loadFeed = async () => {
+    setLoading(true);
+    try {
+      // Fetch posts from API
+      const allPosts = await postServices.getAllPosts();
+
+      const toFeedPost = (p) => {
+        const content = p.description || p.content || '';
+        const title =
+          p.title ||
+          (content ? content.slice(0, 48) + (content.length > 48 ? '…' : '') : 'New Post');
+
+        return {
+          id: String(p.id),
+          title,
+          type: p.type || 'Development',
+          description: p.description || p.content || '',
+          likes: Number(p.likes ?? 0),
+          replies: Number(p.replies ?? 0),
+        };
+      };
+
+      const mapped = (allPosts || []).map(toFeedPost);
+      const base = mapped.length > 0 ? mapped : (samplePosts || []);
+
+      const sorted = rankPosts(base, currentUser);
+      setRankedPosts(sorted);
+    } catch (error) {
+      console.error('Error loading feed:', error);
+      Alert.alert('Error', 'Failed to load feed');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const loadUserInteractions = async () => {
@@ -99,17 +131,17 @@ const FeedScreen = ({ navigation }) => {
   };
 
   const handleLogout = async () => {
-  try {
-    await AsyncStorage.removeItem('user');
-    await AsyncStorage.removeItem('likedPosts');
-    await AsyncStorage.removeItem('comments');
-    await AsyncStorage.removeItem('messages');
-    setUser({ email: '', skills: [], interests: [], connections: [] });
-    navigation.replace('Login');
-  } catch (error) {
-    Alert.alert('Error', 'Failed to logout. Please try again.');
-  }
-};
+    try {
+      await AsyncStorage.removeItem('user');
+      await AsyncStorage.removeItem('likedPosts');
+      await AsyncStorage.removeItem('comments');
+      await AsyncStorage.removeItem('messages');
+      setUser({ email: '', skills: [], interests: [], connections: [] });
+      setIsLoggedIn(false);
+    } catch (error) {
+      Alert.alert('Error', 'Failed to logout. Please try again.');
+    }
+  };
 
   const getCategoryIcon = (type) => {
     switch(type) {
@@ -184,7 +216,7 @@ const FeedScreen = ({ navigation }) => {
 
   return (
     <View style={styles.container}>
-      <LogoHeader screenName="FeedScreen" onLogout={handleLogout} navigation={navigation} />
+      <LogoHeader screenName="FeedScreen" onLogout={handleLogout} navigation={navigation} setIsLoggedIn={setIsLoggedIn} />
       
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Feed</Text>

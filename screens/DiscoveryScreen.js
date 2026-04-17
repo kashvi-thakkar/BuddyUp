@@ -1,14 +1,15 @@
 import React, { useEffect, useState, useContext } from 'react';
 import { View, Text, FlatList, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator, Alert } from 'react-native';
-import { users } from '../data/users';
+import { userServices } from '../utils/api';
 import { rankUsers } from '../utils/recommendation';
 import { isFakeProfile } from '../utils/fakeDetection';
 import { UserContext } from '../context/UserContext';
 import { Ionicons } from '@expo/vector-icons';
 import LogoHeader from '../components/LogoHeader';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { users as sampleUsers } from '../data/users';
 
-const DiscoveryScreen = ({ navigation }) => {
+const DiscoveryScreen = ({ navigation, setIsLoggedIn }) => {
   const [filteredUsers, setFilteredUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -25,12 +26,48 @@ const DiscoveryScreen = ({ navigation }) => {
     loadUsers();
   }, []);
 
-  const loadUsers = () => {
+  const loadUsers = async () => {
     setLoading(true);
-    const clean = users.filter(u => !isFakeProfile(u));
-    const ranked = rankUsers(clean, currentUser);
-    setFilteredUsers(ranked);
-    setLoading(false);
+    try {
+      // Fetch users from API
+      const allUsers = await userServices.getAllUsers();
+
+      const toDiscoveryUser = (u) => ({
+        id: String(u.id),
+        name: u.username || u.name || (u.email ? u.email.split('@')[0] : 'User'),
+        email: u.email || '',
+        skills: Array.isArray(u.skills) ? u.skills : (u.skills ? String(u.skills).split(',').map(s => s.trim()).filter(Boolean) : ['React']),
+        availability: u.availability || 'Evenings',
+        description: u.description || u.bio || 'Open to collaborate on projects.',
+        projectsCompleted: Number(u.projectsCompleted ?? 0),
+        hackathons: Number(u.hackathons ?? 0),
+        isVerified: Boolean(u.isVerified ?? true),
+      });
+      
+      // Filter out current user and fake profiles
+      const currentUserEmail = user.email;
+      const mapped = (allUsers || []).map(toDiscoveryUser);
+      const clean = mapped.filter(u => u.email !== currentUserEmail && !isFakeProfile(u));
+      
+      // Rank users based on compatibility
+      const ranked = rankUsers(clean, currentUser);
+
+      if (ranked.length > 0) {
+        setFilteredUsers(ranked);
+      } else {
+        // Fallback to local sample data so Discover isn't empty during early development
+        const fallback = rankUsers(
+          (sampleUsers || []).filter(u => u.email !== currentUserEmail && !isFakeProfile(u)),
+          currentUser
+        );
+        setFilteredUsers(fallback);
+      }
+    } catch (error) {
+      console.error('Error loading users:', error);
+      Alert.alert('Error', 'Failed to load users. Make sure backend is running.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleConnect = async (person) => {
@@ -69,8 +106,8 @@ const DiscoveryScreen = ({ navigation }) => {
       // Reset user context
       setUser({ email: '', skills: [], interests: [], connections: [] });
       
-      // Navigate to login
-      navigation.replace('Login');
+      // Update login state
+      setIsLoggedIn(false);
     } catch (error) {
       console.error('Logout error:', error);
       Alert.alert('Error', 'Failed to logout. Please try again.');
@@ -159,7 +196,7 @@ const DiscoveryScreen = ({ navigation }) => {
 
   return (
     <View style={styles.container}>
-      <LogoHeader screenName="DiscoveryScreen" onLogout={handleLogout} navigation={navigation} />
+      <LogoHeader screenName="DiscoveryScreen" onLogout={handleLogout} navigation={navigation} setIsLoggedIn={setIsLoggedIn} />
       
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Discover Peers</Text>
